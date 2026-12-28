@@ -1,0 +1,24 @@
+diff --git a/config/payroll.php b/config/payroll.php
+new file mode 100644
+--- /dev/null
++++ b/config/payroll.php
+@@ -0,0 +1,3 @@
++<?php
++
++return ['url' => env('PAYROLL_URL', 'http://127.0.0.1:8157')];
+diff --git a/routes/web.php b/routes/web.php
+--- a/routes/web.php
++++ b/routes/web.php
+@@ -78,2 +78,5 @@
+         Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
++        if (is_file(base_path('payroll engine/routes/bms.php'))) {
++            require base_path('payroll engine/routes/bms.php');
++        }
+         Route::get('dashboard/data', [DashboardController::class, 'data'])->name('dashboard.data');
+diff --git a/resources/views/components/layout.blade.php b/resources/views/components/layout.blade.php
+--- a/resources/views/components/layout.blade.php
++++ b/resources/views/components/layout.blade.php
+@@ -10,2 +10,2 @@
+-        '' => $tenant ? [['Dashboard', 'dashboard', 'home', 'dashboard']] : null,
++        '' => $tenant ? array_filter([['Dashboard', 'dashboard', 'home', 'dashboard'], $user->role === 'client_admin' && Route::has('payroll.index') ? ['Payroll', 'payroll.index', 'sheet', 'payroll.*'] : null]) : null,
+         'Attendance' => $tenant && $standalone ? [

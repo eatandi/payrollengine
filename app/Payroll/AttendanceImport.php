@@ -8,6 +8,32 @@ use Illuminate\Support\Facades\Validator;
 
 final class AttendanceImport
 {
+    public function inspect(Connection $db, int $tenant, string $start, string $end): array
+    {
+        $count = (new \DateTimeImmutable($start))->diff(new \DateTimeImmutable($end))->days + 1;
+        PayInput::check($count <= 31, 'Check one payroll cycle at a time.');
+        $from = substr($start, 0, 7).'-01';
+        $to = substr($end, 0, 7).'-01';
+        $locks = $db->table('month_locks')->where('tenant_id', $tenant)->whereNull('reopened_at')
+            ->whereBetween('month', [$from, $to])->get(['employee_id', 'month'])->groupBy('employee_id');
+        $flags = $db->table('dtr_flags')->where('tenant_id', $tenant)->where('state', 'open')
+            ->whereBetween('work_date', [$start, $end])->pluck('employee_id')->countBy();
+        $days = $db->table('dtr_days')->where('tenant_id', $tenant)->whereBetween('work_date', [$start, $end])
+            ->orderBy('work_date')->get(['employee_id', 'work_date', 'state'])->groupBy('employee_id');
+        $checks = [];
+        foreach ($days as $id => $records) {
+            $checks[$id] = [
+                'locked' => $locks->get($id, collect())->pluck('month')->unique()->count() === ($from === $to ? 1 : 2),
+                'flags' => $flags->get($id, 0),
+                'missing' => $count - $records->count(),
+                'unresolved' => $records->whereNotIn('state', ['complete', 'absent', 'rest', 'excused'])->count(),
+                'excused' => $records->where('state', 'excused')->pluck('work_date')->all(),
+            ];
+        }
+
+        return $checks;
+    }
+
     public function prepare(Connection $db, int $tenant, array $input): array
     {
         Validator::make($input, [

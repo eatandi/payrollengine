@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AdjustmentController;
 use App\Http\Controllers\EmployeeStatementController;
+use App\Http\Controllers\ManagementController;
 use App\Http\Controllers\PayrollController;
 use App\Payroll\EmployerAccess;
 use App\Payroll\FilingWorkbook;
@@ -33,3 +34,6 @@ Route::get('v1/filings/{month}', function (Request $request, string $month, Fili
         (new Xlsx($book))->save('php://output');
     }, "draft-$month.xlsx", ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control' => 'private, no-store']);
 })->middleware(EmployerAccess::class);
+
+Route::post('v1/management/{action}', ManagementController::class)
+    ->middleware(EmployerAccess::class)->whereIn('action', ['load', 'attendance', 'schedule', 'profile', 'preview', 'post', 'history']);

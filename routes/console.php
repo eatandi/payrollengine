@@ -152,3 +152,21 @@ Artisan::command('payroll:filing {employer} {month} {output} {--directory=} {--t
     $service->save($book, $this->argument('output'));
     $this->info('Saved draft workbook. Check Exceptions before transferring values.');
 });
+
+Artisan::command('payroll:link-bms {tenant}', function () {
+    $id = (int) $this->argument('tenant');
+    $name = Bms::read(fn ($db) => $db->table('tenants')->where('id', $id)->value('name'));
+    PayInput::check($name !== null, 'Unknown BMS tenant.');
+    $dir = dirname(base_path()).'/storage/app/private';
+    PayInput::check(is_dir($dir), 'Missing BMS private storage.');
+    $path = "$dir/payroll-$id.key";
+    $token = bin2hex(random_bytes(32));
+    DB::transaction(function () use ($id, $name, $path, $token) {
+        DB::table('employers')->insert(['name' => "BMS $id - $name", 'currency' => 'PHP', 'bms_tenant_id' => $id, 'token_hash' => hash('sha256', $token)]);
+        $file = fopen($path, 'xb');
+        chmod($path, 0600);
+        PayInput::check(fwrite($file, $token) === strlen($token), 'Could not provision BMS.');
+        fclose($file);
+    });
+    $this->info("Linked BMS tenant $id.");
+});
