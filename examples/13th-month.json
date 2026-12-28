@@ -1,0 +1,8 @@
+{
+    "kind": "thirteenth",
+    "starts": "2026-12-20",
+    "ends": "2026-12-20",
+    "employees": [
+        {"employee":"E001","opening_basic":33000000,"remaining_basic":3000000,"external_paid":0}
+    ]
+}

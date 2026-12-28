@@ -1,0 +1,8 @@
+{
+    "starts": "2026-01-01",
+    "ends": "2026-01-15",
+    "employees": [
+        {"employee":"E001","hourly":2000,"minutes":4800,"overtime_minutes":120,"allowance":5000,"deduction":10000},
+        {"employee":"E002","hourly":1850,"minutes":4560,"overtime_minutes":0,"allowance":0,"deduction":7500}
+    ]
+}

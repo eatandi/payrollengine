@@ -1,0 +1,21 @@
+{
+  "employer_id": 1,
+  "tin": "",
+  "gsis": "",
+  "pen": "",
+  "hdmf": "",
+  "address": "",
+  "members": {
+    "G001": {
+      "first": "Example",
+      "last": "Member",
+      "middle": "",
+      "extension": "",
+      "tin": "",
+      "gsis": "",
+      "pin": "",
+      "mid": "",
+      "remarks": ""
+    }
+  }
+}

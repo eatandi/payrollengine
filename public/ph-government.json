@@ -1,0 +1,27 @@
+{
+  "starts": "2026-11-01",
+  "ends": "2026-11-30",
+  "employees": [
+    {
+      "employee": "G001",
+      "salary": 3000000,
+      "scheduled_minutes": 9600,
+      "minutes": 9570,
+      "overtime_minutes": 0,
+      "allowance": 200000,
+      "deduction": 0,
+      "agency": {
+        "coverage": "gsis-regular",
+        "leave_credit_minutes": 30,
+        "salary_loss": 0,
+        "overtime_pay": 0,
+        "exempt_allowance": 200000
+      },
+      "monthly_bases": {
+        "gsis": 3000000,
+        "philhealth": 3000000,
+        "pagibig": 3000000
+      }
+    }
+  ]
+}

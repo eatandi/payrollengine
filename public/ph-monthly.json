@@ -1,0 +1,20 @@
+{
+  "starts": "2026-02-01",
+  "ends": "2026-02-28",
+  "employees": [
+    {
+      "employee": "E001",
+      "salary": 3000000,
+      "scheduled_minutes": 9600,
+      "minutes": 9600,
+      "overtime_minutes": 0,
+      "allowance": 0,
+      "deduction": 0,
+      "monthly_bases": {
+        "sss": 3000000,
+        "philhealth": 3000000,
+        "pagibig": 3000000
+      }
+    }
+  ]
+}

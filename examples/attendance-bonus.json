@@ -1,0 +1,3 @@
+[
+  {"code":"attendance_bonus","expression":["when",["at_least","minutes",4800],["min",50000,["bps","regular",250]]]}
+]

@@ -1,0 +1,27 @@
+{
+  "tenant_id": 1,
+  "employer_id": 1,
+  "starts": "2026-11-01",
+  "ends": "2026-11-30",
+  "profile": "ph-government",
+  "frequency": "monthly",
+  "effective": "2026-01-01",
+  "overtime_bps": 0,
+  "employees": [
+    {
+      "employee": "G001",
+      "minutes": 9570,
+      "overtime_minutes": 0,
+      "regular": 3000000,
+      "overtime": 0,
+      "gross": 3200000,
+      "deduction": 0,
+      "withholding": 82755,
+      "gsis": 270000,
+      "philhealth": 75000,
+      "pagibig": 20000,
+      "employer_total": 465000,
+      "net": 2752245
+    }
+  ]
+}

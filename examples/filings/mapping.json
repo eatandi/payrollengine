@@ -1,0 +1,21 @@
+{
+  "sha256": "replace-with-reviewed-template-sha256",
+  "blocks": [
+    {
+      "from": "GSIS remittance",
+      "to": "Remittance",
+      "first": 2,
+      "start": 8,
+      "last_target": 507,
+      "columns": {
+        "D": "A",
+        "B": "B",
+        "C": "C",
+        "E": "D",
+        "F": "E",
+        "G": "F",
+        "H": "G"
+      }
+    }
+  ]
+}
