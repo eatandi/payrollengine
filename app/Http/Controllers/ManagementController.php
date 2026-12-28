@@ -7,6 +7,7 @@ use App\Payroll\Bms;
 use App\Payroll\GovernmentPay;
 use App\Payroll\ManagedRun;
 use App\Payroll\PayInput;
+use App\Payroll\PayrollWorkflow;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,10 @@ class ManagementController extends Controller
         $employer = $request->attributes->get('employer');
         abort_unless($employer->bms_tenant_id && (string) $employer->bms_tenant_id === $request->header('X-Bms-Tenant') && ctype_digit((string) $request->header('X-Bms-Actor')), 403);
 
-        return response()->json(Bms::read(fn (Connection $db) => $this->handle($db, $request, $action, $service)))->header('Cache-Control', 'private, no-store');
+        $data = Bms::read(fn (Connection $db) => $this->handle($db, $request, $action, $service));
+        $response = isset($data['binary']) ? response($data['binary'], 200, ['Content-Type' => $data['mime']]) : response()->json($data);
+
+        return $response->header('Cache-Control', 'private, no-store');
     }
 
     public function handle(Connection $db, Request $request, string $action, ManagedRun $service): array
@@ -26,6 +30,7 @@ class ManagementController extends Controller
         $employer = $request->attributes->get('employer');
         $id = $employer->id;
         $actor = (int) $request->header('X-Bms-Actor');
+        abort_unless($db->table('users')->where('tenant_id', $employer->bms_tenant_id)->where('id', $actor)->where('role', 'client_admin')->where('status', 'active')->exists(), 403);
         if ($action === 'attendance') {
             $dates = $request->validate(['starts' => 'required|date_format:Y-m-d', 'ends' => 'required|date_format:Y-m-d|after_or_equal:starts']);
 
@@ -68,8 +73,9 @@ class ManagementController extends Controller
                 $person->profile = json_decode($profiles[$person->id]->detail ?? 'null', true);
                 $person->revision = $profiles[$person->id]->revision ?? 0;
             }
+            $workflow = app(PayrollWorkflow::class);
             if ($action === 'load') {
-                return ['people' => $people->values(), 'national' => $this->national(),
+                return $workflow->dispatch($db, $employer, $actor, $people, $request, $action, $service) + ['people' => $people->values(), 'national' => $this->national(),
                     'schedules' => $rules->whereNotNull('salary_schedule')->get()->map(fn ($r) => ['effective' => $r->effective, 'frequency' => $r->frequency] + json_decode($r->salary_schedule, true)),
                     'runs' => $runs->orderByDesc('ends')->get()->map(fn ($r) => ['id' => $r->id, 'starts' => $r->starts, 'ends' => $r->ends, 'net' => json_decode($r->snapshot)->totals->net])];
             }
@@ -97,7 +103,12 @@ class ManagementController extends Controller
                 return ['saved' => true];
             }
 
-            return $service->process($db, $employer, $actor, $people, $request, $action === 'post');
+            if ($action === 'preview') {
+                return $service->process($db, $employer, $actor, $people, $request, false);
+            }
+            abort_if($action === 'post', 403, 'Submit payroll for approval.');
+
+            return $workflow->dispatch($db, $employer, $actor, $people, $request, $action, $service);
         });
     }
 

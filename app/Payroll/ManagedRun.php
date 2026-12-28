@@ -109,6 +109,7 @@ class ManagedRun
         }
         abort_unless(hash_equals($fingerprint, $data['fingerprint']), 409, 'Payroll changed. Review a fresh preview.');
         $internal->merge(['digest' => $preview['digest']]);
+        $internal->attributes->set('approved', true);
         $result = $this->payroll->post($internal);
         $run = $result->getData(true)['id'];
         DB::table('payroll_reviews')->insert(['run_id' => $run, 'employer_id' => $id, 'actor' => $actor, 'fingerprint' => $fingerprint, 'detail' => json_encode($review, JSON_THROW_ON_ERROR)]);

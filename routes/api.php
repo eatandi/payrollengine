@@ -36,4 +36,4 @@ Route::get('v1/filings/{month}', function (Request $request, string $month, Fili
 })->middleware(EmployerAccess::class);
 
 Route::post('v1/management/{action}', ManagementController::class)
-    ->middleware(EmployerAccess::class)->whereIn('action', ['load', 'attendance', 'schedule', 'profile', 'preview', 'post', 'history']);
+    ->middleware(EmployerAccess::class)->whereIn('action', ['load', 'attendance', 'schedule', 'profile', 'preview', 'policy', 'directory', 'submit', 'inspect', 'review', 'approve', 'return', 'withdraw', 'bank', 'settle', 'report', 'receipt', 'payslips', 'filing', 'history']);

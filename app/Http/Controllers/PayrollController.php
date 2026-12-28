@@ -101,6 +101,7 @@ final class PayrollController extends Controller
 
     public function post(Request $request)
     {
+        abort_if(! empty($request->attributes->get('employer')->bms_tenant_id) && ! $request->attributes->get('approved'), 403, 'Use the BMS approval workflow.');
         $digest = $request->validate(['digest' => 'required|string|size:64'])['digest'];
 
         return DB::transaction(function () use ($request, $digest) {

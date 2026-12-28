@@ -27,9 +27,6 @@ Route::post('payroll/{action}', function (Request $request, string $action) {
         if ($action === 'register') {
             $run = $request->validate(['run' => 'required|uuid'])['run'];
             $result = $client->get("runs/$run/register");
-        } elseif ($action === 'filing') {
-            $month = $request->validate(['month' => 'required|date_format:Y-m'])['month'];
-            $result = $client->get("filings/$month");
         } else {
             $result = $client->post("management/$action", $request->except('_token'));
         }
@@ -37,10 +34,10 @@ Route::post('payroll/{action}', function (Request $request, string $action) {
         return response()->json(['message' => 'Payroll service unavailable. Check run history before retrying a post.'], 503);
     }
     if (! $result->successful()) {
-        $safe = in_array($result->status(), [409, 422], true);
+        $safe = in_array($result->status(), [403, 409, 422], true);
 
         return response()->json(['message' => $safe ? $result->json('message') : 'Payroll request failed. Check service access and run history.'], $safe ? $result->status() : 502);
     }
 
     return response($result->body(), 200, ['Content-Type' => $result->header('Content-Type'), 'Cache-Control' => 'private, no-store']);
-})->whereIn('action', ['load', 'attendance', 'schedule', 'profile', 'preview', 'post', 'history', 'register', 'filing'])->name('payroll.action');
+})->whereIn('action', ['load', 'attendance', 'schedule', 'profile', 'preview', 'policy', 'directory', 'submit', 'inspect', 'review', 'approve', 'return', 'withdraw', 'bank', 'settle', 'report', 'receipt', 'payslips', 'filing', 'history', 'register'])->name('payroll.action');

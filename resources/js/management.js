@@ -3,7 +3,7 @@
 const root = document.querySelector('#pr')
 const find = selector => root.querySelector(selector)
 const content = find('#pr-content'), dialog = find('dialog'), form = find('form'), status = find('[role=status]')
-const tabs = ['Pay runs','Salary schedules','Employees & deductions','GSIS loans']
+const tabs = ['Pay runs','Salary schedules','Employees & deductions','GSIS loans','Approvals & bank','Agency settings','Statutory reports']
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const php = value => ((value || 0)/100).toLocaleString('en-PH',{style:'currency',currency:'PHP'})
 const decimal = v => (v/100).toFixed(2)
@@ -53,6 +53,7 @@ function modal(title,html,save,callback) {
 }
 async function refresh(next=tab) {
     data=await api('load')
+    report=null
     dialog.close()
     render(next)
 }
@@ -61,11 +62,14 @@ function render(next) {
     find('nav').innerHTML=tabs.map((t,i)=>`<button data-do="tab" data-id="${i}" aria-selected="${tab===i}">${t}</button>`).join('')
     const ready=data.people.filter(p=>p.profile?.type===p.employment_type).length
     const last=data.runs[0], schedule=data.schedules[0]
+    if(tab===4)return workflowView()
+    if(tab===5)return settings()
+    if(tab===6)return reporting()
     if(tab===0) {
         content.innerHTML=grid(stat('Active or on leave',data.people.length)+stat('Pay profiles ready',ready+' / '+data.people.length)+stat('Latest calendar',freq[schedule?.frequency]||'Not set')+stat('Last net payroll',last?php(last.net):'—'))+
         `<section class="box"><div class="bar"><h2>Posted payroll</h2><span class="tag">${data.runs.length} runs</span></div>`+
         (!last?`<div class="blank"><h2>${!schedule?'Set up your salary schedule':ready<data.people.length?'Finish employee setup':'Ready for your first pay run'}</h2><p>${!schedule?'Choose national rates or enter an approved LGU or agency schedule.':ready<data.people.length?'Assign grades, contract rates, deductions and loans.':'Resolve flags and lock attendance in BMS before calculating.'}</p>${!schedule?button('schedule','Add salary schedule','',true):ready<data.people.length?button('tab','Configure employees',2,true):button('new','Prepare payroll','',true)}</div>`:
-        table(['Pay period','Net pay','Status',''],data.runs.map(r=>`<tr><td>${r.starts} – ${r.ends}</td><td>${php(r.net)}</td><td><span class="tag">Posted</span></td><td class="actions">${button('history','View',r.id)+button('register','Register CSV',r.id)+button('filing','Draft filing XLSX',r.ends.slice(0,7))}</td></tr>`).join('')))+'</section>'
+        table(['Pay period','Net pay','Status',''],data.runs.map(r=>`<tr><td>${r.starts} – ${r.ends}</td><td>${php(r.net)}</td><td><span class="tag">Posted</span></td><td class="actions">${button('history','View',r.id)+button('pdf','Payslips PDF',r.id)+button('register','Register CSV',r.id)+button('filing','Draft filing XLSX',r.ends.slice(0,7))}</td></tr>`).join('')))+'</section>'
     } else if(tab===1) {
         content.innerHTML=`<section class="box"><div class="bar"><h2>Salary schedules</h2>${button('schedule','Add schedule','',true)}</div><p>Each new schedule takes effect on its start date. Posted periods stay unchanged.</p>${data.schedules.map((s,i)=>`<details ${i===0?'open':''}><summary>${s.effective} · ${esc(s.source)} · ${freq[s.frequency]} · ${esc(s.authority)}</summary>${button('copy','Copy to new schedule',i)}${rateTable(s.rates)}</details>`).join('')}</section>`
     } else {
@@ -208,12 +212,12 @@ function inputs(p){
             prepare()
         })
 }
-function show(run,posted=false){
+function show(run,posted=false,task=null){
     preview=run
     const t=run.totals
-    content.innerHTML=`<div class="bar"><h2>${posted?'Posted':'Review'} · ${run.starts} – ${run.ends}</h2><div class="actions">${posted?button('tab','Back to runs',0):button('back','Edit inputs')+button('post','Post payroll','',true)}</div></div>`+
+    content.innerHTML=`<div class="bar"><h2>${posted?'Posted':'Review'} · ${run.starts} – ${run.ends}</h2><div class="actions">${task?'':posted?button('tab','Back to runs',0)+button('pdf','All payslips PDF',run.id):button('back','Edit inputs')+button('submit','Submit for approval','',true)}</div></div>`+
         grid(stat('Employees',run.count)+stat('Gross',php(t.gross))+stat('Statutory',php(t.statutory))+stat('Deductions & loans',php((t.deduction||0)+(t.gsis_loan||0)))+stat('Net pay',php(t.net)))+
-        table(['Employee','Gross','Statutory','Other','GSIS loan','Net pay',''],run.slips.map(({input,lines:l},i)=>`<tr><td>${esc(run.review?.[input.employee]?.name)}<small>${esc(input.employee)}</small></td>${['gross','statutory','deduction','gsis_loan','net'].map(k=>`<td class="num">${php(l[k])}</td>`).join('')}<td>${button('detail','Breakdown',i)}</td></tr>`).join(''))
+        table(['Employee','Gross','Statutory','Other','GSIS loan','Net pay',''],run.slips.map(({input,lines:l},i)=>`<tr><td>${esc(run.review?.[input.employee]?.name)}<small>${esc(input.employee)}</small></td>${['gross','statutory','deduction','gsis_loan','net'].map(k=>`<td class="num">${php(l[k])}</td>`).join('')}<td>${button('detail','Breakdown',i)+(posted&&run.id?button('single','PDF',i):'')}</td></tr>`).join(''))
 }
 function detail(i){
     const {input,lines,loans=[]}=preview.slips[i]
@@ -224,7 +228,168 @@ function detail(i){
         (loans.length?table(['Loan','Paid','Deferred','Remaining'],loans.map(l=>`<tr><td>${esc(l.reference)}</td><td>${php(l.paid)}</td><td>${php(l.deferred)}</td><td>${php(l.remaining)}</td></tr>`).join('')):'')+
         table(['DTR','State','Scheduled min','Lost min','OT min'],(input.attendance||[]).map(d=>`<tr><td>${esc(d.work_date)}</td><td>${esc(d.state)}</td><td>${d.scheduled_min}</td><td>${d.state==='absent'?d.scheduled_min:d.combined_min}</td><td>${d.approved_ot_min}</td></tr>`).join('')))
 }
+
+const states={review:'Awaiting review',pending:'Awaiting approval',approved:'Ready for finance',exported:'Awaiting bank confirmation',paid:'Paid',returned:'Returned',withdrawn:'Withdrawn'}
+const officer=id=>esc(data.users[id]||'Admin #'+id)
+const assigned=r=>({review:r.reviewer,pending:r.approver,approved:r.finance,exported:r.finance})[r.state]
+const taskFor=id=>data.queue.find(r=>r.id===id)
+function workflowView(){
+    const list=data.queue
+    const mine=list.filter(r=>assigned(r)===data.actor)
+    const unsettled=list.filter(r=>['approved','exported'].includes(r.state))
+    content.innerHTML=grid(stat('Assigned to me',mine.length)+stat('Under review',list.filter(r=>['review','pending'].includes(r.state)).length)+stat('Awaiting credit',php(unsettled.reduce((n,r)=>n+r.net,0))))+
+        `<section class="box"><div class="bar"><h2>Approvals and disbursement</h2>${button('tab','Agency settings',5)}</div>
+        <p>Open a request to review pay, check bank destinations and see who acted on it.</p>${table(['Period','Prepared by','Net pay','Status','Next officer',''],list.map(r=>`<tr><td>${r.starts} – ${r.ends}</td><td>${officer(r.maker)}</td><td>${php(r.net)}</td><td><span class="tag">${states[r.state]}</span></td><td>${assigned(r)?officer(assigned(r)):'—'}</td><td>${button('inspect','Open',r.id,assigned(r)===data.actor)}</td></tr>`).join('')||'<tr><td colspan="6">No payroll requests yet.</td></tr>')}</section>`
+}
+function settings(){
+    const p=data.policy,t=p?.template
+    const canChange=!p||!data.users[p.approver]||data.actor===p.approver
+    content.innerHTML=`<section class="box"><div class="bar"><h2>Approval chain</h2>${canChange?button('policy','Configure workflow','',true):'<small>Managed by the final approver</small>'}</div>
+    <p>${Object.keys(data.users).length} active client admins. Direct approval needs three people. Independent review needs four.</p>
+    <p>${p?'Preparer → '+(p.reviewer?officer(p.reviewer)+' (review) → ':'')+officer(p.approver)+' (approval) → '+officer(p.finance)+' (finance)':'Choose a separate approver and finance officer. Agencies may also require independent review.'}</p>
+    <p>LandBank · ${t?esc(t.sheet)+' · Rows '+t.start+'–'+t.last+' · Account '+t.account+' · Holder '+t.holder+' · Amount '+t.amount:'No workbook configured'}</p></section>
+    <section class="box"><div class="bar"><h2>Statutory and bank directory</h2>${button('directory','Office registration',0)}</div><p>Confirm employee identifiers and LandBank payroll accounts before submission. Previously saved numbers are masked.</p>
+    ${table(['Employee','TIN','GSIS','PhilHealth','Pag-IBIG','LandBank',''],data.people.map(person=>{
+        const row=data.directory[person.id]||{}
+        return `<tr><td>${name(person)}</td>${['tin','gsis','pin','mid','account'].map(k=>`<td>${esc(row[k]||'—')}</td>`).join('')}<td>${button('directory','Update',person.id)}</td></tr>`
+    }).join(''))}</section>`
+}
+function policy(){
+    const p=data.policy||{},t=p.template||{},admins=Object.fromEntries(Object.entries(data.users).map(([id,v])=>['u'+id,v]))
+    const choice=(key,title,empty)=>select(key,title,{'':empty,...admins},p[key]?'u'+p[key]:'')
+    modal('Agency workflow',`<p>Every step requires a different active admin. New assignments apply to future requests only.</p>`+
+        grid(select('chain','Approval path',{short:'Direct approval',long:'Review then approval'},p.reviewer?'long':'short')+
+            choice('reviewer','Reviewer','Select reviewer')+choice('approver','Final approver','Select approver')+choice('finance','Finance release','Select finance'))+
+        `<h2>LandBank payroll template</h2><p>Use a blank, bank-issued XLSX up to 1 MB. Map empty columns for one payment per row. Leave the file blank to retain existing settings.</p>
+        ${label('file','Blank workbook','','file','accept=".xlsx"')}
+        <fieldset hidden disabled id="pr-map">${grid(label('sheet','Worksheet',t.sheet)+num('start','First data row',t.start||2,1)+num('last','Last data row',t.last||100,1)+['account','holder','amount','code'].map((key,i)=>label(key,['Account column','Holder column','Net pay column','Employee code (optional)'][i],t[key]||'','text',i===3?'':'required')).join(''))}</fieldset>`,
+        'Save settings',async()=>{
+            const payload={revision:p.revision||0,reviewer:val('chain')==='long'?+val('reviewer').slice(1):null,approver:+val('approver').slice(1),finance:+val('finance').slice(1)}
+            const file=form.elements.file.files[0]
+            if(file){
+                if(file.size>1048576) throw Error('Workbook exceeds 1 MB.')
+                payload.file=await new Promise((resolve,reject)=>{
+                    const reader=new FileReader()
+                    reader.onload=()=>resolve(reader.result.split(',')[1])
+                    reader.onerror=()=>reject(Error('Cannot open file.'))
+                    reader.readAsDataURL(file)
+                })
+                Object.assign(payload,{sheet:val('sheet'),start:+val('start'),last:+val('last')})
+                for(const k of ['account','holder','amount','code'])payload[k]=val(k).trim().toUpperCase()
+            }
+            await api('policy',payload)
+            await refresh(5)
+        })
+    const update=()=>{
+        form.elements.reviewer.disabled=form.elements.reviewer.parentElement.hidden=val('chain')!=='long'
+        find('#pr-map').disabled=find('#pr-map').hidden=!form.elements.file.files.length
+    }
+    form.elements.chain.onchange=form.elements.file.onchange=update
+    update()
+}
+function directory(id){
+    const record=data.directory[id]||{},p=person(id)
+    const fields=p?{tin:'TIN',gsis:'GSIS BP number',pin:'PhilHealth PIN',mid:'Pag-IBIG MID'}:{tin:'TIN and branch',gsis:'GSIS employer ID',pen:'PhilHealth PEN',hdmf:'Pag-IBIG employer ID',address:'Registered address'}
+    modal(p?'Employee identifiers':'Office registration',(p?name(p):'')+`<p>Enter only fields that need updating. Blank fields keep the saved values.</p>`+
+        grid(Object.entries(fields).map(([k,v])=>label(k,v,'','text',`placeholder="${esc(record[k])}"`)).join(''))+
+        (p?`<h2>LandBank payroll account</h2><p>${esc(record.holder||'')} ${esc(record.account||'')} · Verify enrollment and enter both fields to change the destination.</p>${grid(label('holder','Account holder','','text','autocomplete="off"')+label('account','Account number','','text','autocomplete="off" inputmode="numeric"')+label('repeat','Confirm number','','text','autocomplete="off"'))}`:''),
+        'Save identifiers',async()=>{
+            const payload={employee:+id,revision:record.revision||0}
+            for(const k of Object.keys(fields)) if(val(k))payload[k]=val(k)
+            if(p&&(val('account')||val('holder')||val('repeat'))){
+                if(val('account')!==val('repeat')) throw Error('Account numbers do not match.')
+                Object.assign(payload,{bank:'LANDBANK',account:val('account'),holder:val('holder')})
+            }
+            await api('directory',payload)
+            await refresh(5)
+        })
+}
+let report
+function reporting(){
+    const month=report?.month||data.runs[0]?.ends.slice(0,7)||root.dataset.date.slice(0,7)
+    content.innerHTML=`<div class="box"><div class="bar"><h2>Statutory reporting</h2>${button('directory','Office registration',0)}</div><p>Uses posted periods ending in the selected month, including corrections. Reconcile drafts with official returns. Submission and payment take place outside BMS.</p><div class="item">${label('month','Coverage',month,'month')+button('report','Review month','',true)}</div></div>`
+    if(!report)return
+    content.innerHTML+=grid(Object.entries(report.totals).map(([k,v])=>stat(k==='JO and COS'?'JO/COS taxes':k,php(v))).join(''))+
+        `<div class="box"><div class="bar"><h2>${month} · ${report.issues.length} exceptions</h2>${button('filing','Download draft XLSX',month)}</div><p>Includes GSIS contributions and loans, PhilHealth, Pag-IBIG, BIR monthly and annual worksheets, JO/COS and source periods.</p>
+        ${report.issues.map(v=>`<p>${esc(v)}</p>`).join('')}</div><div class="box"><div class="bar"><h2>Filing receipts</h2>${!report.issues.length?button('receipt','Record receipt'):button('tab','Review directory',5)}</div>${table(['Agency','Reference','Recorded by','Recorded on','Report'],report.receipts.map(x=>`<tr><td>${esc(x.agency)}</td><td>${esc(x.reference)}</td><td>${officer(x.actor)}</td><td>${esc(x.created_at)}</td><td>${x.fingerprint===report.fingerprint?'Current':'Changed · review'}</td></tr>`).join('')||'<tr><td colspan="5">No receipts recorded.</td></tr>')}</div>`
+    find('[name="month"]').onchange=()=>{const value=val('month',content);report=null;reporting();find('[name="month"]').value=value}
+}
+function receipt(){
+    modal('Record external filing',grid(select('agency','Agency',{BIR:'BIR',GSIS:'GSIS',PhilHealth:'PhilHealth','Pag-IBIG':'Pag-IBIG'})+label('reference','Confirmation reference')),'Record receipt',async()=>{
+        report=await api('receipt',{agency:val('agency'),reference:val('reference'),month:report.month,fingerprint:report.fingerprint})
+        dialog.close()
+        reporting()
+    })
+}
+async function inspect(id){
+    const task=taskFor(id),result=await api('inspect',{id})
+    show(result.preview,!!task.run_id,task)
+    const mine=assigned(task)===data.actor
+    let controls=button('tab','Back to approvals',4)
+    if(result.draft)controls+=button('revise','Revise and recalculate',id,true)
+    if(['review','pending'].includes(task.state)){
+        if(task.maker===data.actor)controls+=button('withdraw','Withdraw',id)
+        if(mine)controls+=button('return','Return for changes',id)+(task.state==='review'?button('review','Forward to approver',id,true):button('approve','Approve and post',id,true))
+    }
+    if(mine&&['approved','exported'].includes(task.state)){
+        controls+=button('bank',task.state==='approved'?'Export LandBank XLSX':'Download same batch',id)
+        if(task.state==='exported') controls+=button('settle','Confirm credit',id,true)
+    }
+    content.insertAdjacentHTML('afterbegin',`<div class="box"><div class="bar"><h2>${states[task.state]}</h2><div class="actions">${controls}</div></div>
+       <p>Prepared by ${officer(task.maker)} ${task.reviewer?' · Reviewer '+officer(task.reviewer):''} · Approver ${officer(task.approver)} · Finance ${officer(task.finance)}</p>
+       ${task.state==='exported'?'<p>Check the bank response before confirming. Never upload a batch twice.</p>':''}
+       <details><summary>${result.payments.length} LandBank destinations</summary>${table(['Employee','Holder','Account','Net'],result.payments.map(p=>`<tr><td>${esc(p.code)}</td><td>${esc(p.holder)}</td><td>${esc(p.account)}</td><td>${php(p.amount)}</td></tr>`).join(''))}</details>
+       <details open><summary>Workflow history</summary>${result.events.map(e=>`<p>${esc(e.created_at)} · ${officer(e.actor)} · ${esc(e.action)} ${esc(e.note)}</p>`).join('')}</details></div>`)
+}
+function sendBack(id,action){
+    modal(action==='return'?'Return to preparer':'Withdraw submission',grid(label('note','Reason')),'Confirm',async()=>{
+        await api(action,{id,note:val('note')})
+        await refresh(4)
+    })
+}
+async function transition(id,action){
+    const msg=action==='review'?'Forward to the final approver?':'Approve this payroll, post the register and apply loan payments?'
+    if(confirm(msg)){
+        await api(action,{id})
+        await refresh(4)
+    }
+}
+function settle(id){
+    modal('Confirm LandBank credit',`<p>Only confirm after reconciling every credit against the bank response. Leave partial or rejected batches open for investigation.</p>`+grid(label('reference','Bank confirmation reference')+money('amount','Total credited (PHP)',null)),'Mark fully paid',async()=>{
+        await api('settle',{id,reference:val('reference'),amount:cents('amount')})
+        await refresh(4)
+    })
+}
+const workflowActions={
+    revise:async id=>{
+        const {draft}=await api('inspect',{id})
+        if(!draft)throw Error('Only the original preparer can revise a returned request.')
+        period={starts:draft.starts,ends:draft.ends}
+        options=draft.options||{}
+        checks=null
+        prepare()
+    },
+    policy,directory,receipt,inspect,settle,
+    report:async()=>{report=await api('report',{month:val('month',content)});reporting()},
+    return:id=>sendBack(id,'return'),withdraw:id=>sendBack(id,'withdraw'),
+    review:id=>transition(id,'review'),approve:id=>transition(id,'approve'),
+    pdf:run=>api('payslips',{run},'payslips-'+run+'.pdf'),
+    single:i=>api('payslips',{run:preview.id,employee:preview.slips[i].input.employee},'payslip-'+preview.slips[i].input.employee+'.pdf'),
+    bank:async id=>{
+        if(!confirm('Download the confidential LandBank batch? Verify the workbook before uploading it outside BMS.')) return
+        await api('bank',{id},'LandBank-'+id+'.xlsx')
+        await refresh(4)
+        await inspect(id)
+    },
+    submit:async()=>{
+        if(!data.policy)throw Error('Configure the agency approval path in Settings first.')
+        if(!confirm('Submit '+php(preview.totals.net)+' for '+preview.count+' employees? The assigned officers will review the register.')) return
+        await api('submit',{...period,options,fingerprint:preview.fingerprint})
+        await refresh(4)
+    }
+}
 const actions={
+    ...workflowActions,
     tab:id=>render(+id),cancel:()=>dialog.close(),schedule:()=>schedule(),copy:id=>schedule(data.schedules[id]),
     grade:()=>find('#pr-custom tbody').insertAdjacentHTML('beforeend',gradeRow(find('#pr-custom tbody').rows.length+1)),
     remove:(_,el)=>el.closest('.item,tr').remove(),edit:id=>edit(person(id)),
@@ -242,12 +407,7 @@ const actions={
     attendance:async()=>{const requested=period.starts+period.ends;const result=await api('attendance',period);if(requested===period.starts+period.ends){checks=result;prepare()}},
     back:prepare,options:id=>inputs(person(id)),detail,
     preview:async()=>show(await api('preview',{...period,options})),
-    post:async()=>{
-        if(!confirm(`Post ${php(preview.totals.net)} for ${preview.count} employees and apply loan payments? This period will be locked.`)) return
-        await api('post',{...period,options,fingerprint:preview.fingerprint})
-        await refresh(0)
-    },
-    history:async run=>show(await api('history',{run}),true),
+    history:async run=>show({...await api('history',{run}),id:run},true),
     register:run=>api('register',{run},'register-'+run+'.csv'),
     filing:month=>api('filing',{month},'draft-'+month+'.xlsx')
 }
