@@ -17,13 +17,13 @@
 <label>Employer token<input id="token" type="password" autocomplete="off" required placeholder="Enter bearer token"></label>
 <label>Payroll file<input id="file" type="file" accept=".json" required></label>
 </div><br>
-<div class="bar"><a href="{{ asset('sample.json') }}" download>Hourly sample</a><a href="{{ asset('ph-monthly.json') }}" download>PHP monthly sample</a><a href="{{ asset('ph-government.json') }}" download>Government sample</a><a href="{{ asset('ph-december.json') }}" download>Year-end sample</a><button id="preview">Preview payrun</button></div>
+<div class="bar"><a href="{{ asset('sample.json') }}" download>Hourly sample</a><a href="{{ asset('ph-monthly.json') }}" download>PHP monthly sample</a><a href="{{ asset('ph-government.json') }}" download>Government sample</a><a href="{{ asset('agency-sample.json') }}" download>Grades and JO/COS sample</a><a href="{{ asset('ph-december.json') }}" download>Year-end sample</a><button id="preview">Preview payrun</button></div>
 </form></section>
 <p id="status" role="status">Select a file to review its totals and employee breakdown.</p>
 <section id="review" hidden>
 <div class="bar" id="totals"></div>
-<div id="scroll"><table><thead><tr><th>Employee</th><th>Regular</th><th>Overtime</th><th>Premium</th><th>Night</th><th>Extra</th><th>13th month</th><th>Allowance</th><th>Gross</th><th>GSIS</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Withholding</th><th>Other</th><th>Retro</th><th>Employer costs</th><th>Net</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="bar"><span>Corrections settle on a later payrun.</span><button id="post">Post payrun</button></div>
+<div id="scroll"><table><thead><tr><th>Employee</th><th>Grade / type</th><th>Regular</th><th>Leave loss¹</th><th>Midyear</th><th>Year end</th><th>Cash gift</th><th>Overtime</th><th>Premium</th><th>Night</th><th>Extra</th><th>13th month</th><th>Allowance</th><th>Gross</th><th>GSIS</th><th>SSS</th><th>PhilHealth</th><th>Pag-IBIG</th><th>Withholding</th><th>GSIS loans</th><th>Contract tax</th><th>Business tax</th><th>Other</th><th>Retro</th><th>Employer costs</th><th>Net</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="bar"><span>¹ Leave loss is already included in regular pay.</span><button id="post">Post payrun</button></div>
 </section>
 <section>
 <div class="bar"><label>Posted run ID<input id="run" placeholder="Run UUID"></label><button id="export" type="button">Download register</button></div>
@@ -34,12 +34,46 @@
 <div class="bar"><label>Period ending in<input id="filingMonth" type="month"></label><button id="filing" type="button">Download Excel workbook</button></div>
 <p id="filingStatus" role="status"></p>
 </section>
+<section>
+<b>GOVERNMENT SALARY SCHEDULE</b>
+<p>Use the employer token above to check the approved monthly salary for a grade and step.</p>
+<div class="bar"><label>Effective on<input id="salaryDate" type="date"></label><button id="loadSchedule" type="button">View salary table</button></div>
+<p id="scheduleStatus" role="status"></p>
+<div style="max-height:360px;overflow:auto"><table id="scheduleTable" hidden><thead><tr><th>Grade</th>@for($step=1;$step<=8;$step++)<th>Step {{ $step }}</th>@endfor</tr></thead><tbody id="rates"></tbody></table></div>
+<details><summary>Schedule options</summary>
+<p>National government uses the 2026 DBM table. LGU rates require an approved local schedule. Agency-only rates come exclusively from the supplied agency table. An empty cell means the step is unavailable.</p>
+</details>
+</section>
 </main>
 <script>
 const el=id=>document.getElementById(id);
 let payload, adjustment;
 function reset(){payload=null;el('review').hidden=true;el('status').textContent='Preview required.'}
 el('form').oninput=reset;
+let lookup=0;
+function clearRates(){
+ lookup++;el('scheduleTable').hidden=true;el('scheduleStatus').textContent='';el('rates').replaceChildren();
+}
+el('token').oninput=el('salaryDate').oninput=clearRates;
+el('loadSchedule').onclick=async()=>{
+ clearRates();
+ const request=lookup,date=el('salaryDate').value,token=el('token').value.trim();
+ try{
+ if(!date||!token)throw Error('Enter your employer token and select a date.');
+ const response=await fetch(@json(url('/api/v1/salary-schedule'))+'?date='+encodeURIComponent(date),{headers:{Accept:'application/json',Authorization:'Bearer '+token},cache:'no-store'});
+ const result=await response.json();
+ if(request!==lookup)return;
+ if(!response.ok)throw Error(result.message||'Cannot retrieve salary schedule.');
+ const label={'national-2026':'National government 2026',lgu:'LGU',agency:'Agency only'};
+ el('scheduleStatus').textContent=label[result.source]+' · '+result.authority+' · Effective '+result.effective+' · PHP';
+ const format=new Intl.NumberFormat('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+ for(const [grade,steps] of Object.entries(result.rates)){
+ const row=el('rates').insertRow();row.insertCell().textContent=grade;
+ for(let i=0;i<8;i++)row.insertCell().textContent=steps[i]?format.format(steps[i]/100):'—';
+ }
+ el('scheduleTable').hidden=false;
+ }catch(error){if(request===lookup)el('scheduleStatus').textContent=error.message}
+};
 async function send(path,body){
  const response=await fetch(@json(url('/api/v1'))+'/'+path,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',Authorization:'Bearer '+el('token').value.trim()},body:JSON.stringify(body)});
  const result=await response.json();
@@ -71,7 +105,8 @@ el('form').onsubmit=async event=>{
  for(const slip of result.slips){
  const row=document.createElement('tr');
  row.insertCell().textContent=slip.input.employee;
- for(const key of ['regular','overtime','premium','night','supplement','thirteenth','allowance','gross','gsis','sss','philhealth','pagibig','withholding','deduction','retro','employer_total','net'])row.insertCell().textContent=money(slip.lines[key]??0);
+ row.insertCell().textContent=slip.input.grade?'SG '+slip.input.grade+' / '+slip.input.step:(slip.input.contract?.type?.toUpperCase()||'—');
+ for(const key of ['regular','salary_loss','midyear','year_end','cash_gift','overtime','premium','night','supplement','thirteenth','allowance','gross','gsis','sss','philhealth','pagibig','withholding','gsis_loan','contract_income_tax','business_tax','deduction','retro','employer_total','net'])row.insertCell().textContent=money(slip.lines[key]??0);
  rows.append(row);
  }
  el('rows').replaceChildren(rows);
@@ -111,8 +146,3 @@ el('filing').onclick=async()=>{
 };
 </script>
 </html>
-
-
-
-
-

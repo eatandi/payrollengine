@@ -33,6 +33,9 @@ final class Reconciliation
             unset($remaining[$id],$expected['employee']);
             $actual = ['minutes' => $s['input']['minutes'], 'overtime_minutes' => $s['input']['overtime_minutes']] + $s['lines'];
             $required = ['minutes', 'overtime_minutes', 'regular', 'overtime', 'gross', 'deduction', 'withholding', 'philhealth', 'pagibig', $rule->profile === 'ph-government' ? 'gsis' : 'sss', 'employer_total', 'net'];
+            if (isset($s['input']['contract'])) {
+                $required = ['minutes', 'overtime_minutes', 'regular', 'premium', 'gross', 'contract_income_tax', 'business_tax', 'deduction', 'net'];
+            }
             foreach (array_unique([...$required, ...array_keys($expected)]) as $key) {
                 if (! isset($actual[$key]) || ($expected[$key] ?? null) !== $actual[$key]) {
                     $differences[] = ['employee' => $id, 'field' => $key, 'expected' => $expected[$key] ?? null, 'calculated' => $actual[$key] ?? null];

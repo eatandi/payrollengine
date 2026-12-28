@@ -28,6 +28,7 @@ final class FilingWorkbook
             ->orderBy('r.ends')->orderBy('s.employee')->cursor();
         $profile = null;
         $ytd = $current = $corrections = $runs = [];
+        $contracts = $loanRows = $agency = [];
         foreach ($records as $record) {
             $profile ??= $record->profile;
             PayInput::check(in_array($profile, ['ph-private', 'ph-government'], true) && $profile === $record->profile, 'Review manual or mixed payroll profiles separately.');
@@ -39,6 +40,21 @@ final class FilingWorkbook
                 $corrections[] = [$record->id, $code, (string) $record->correction, $record->ends];
             }
             $runs[$record->id] = [$record->id, $record->ends];
+            $input = $slip['input'];
+            $included = substr($record->ends, 0, 7) === $month;
+            if (isset($input['contract'])) {
+                if ($included) {
+                    $contracts[] = [$code, $record->ends, strtoupper($input['contract']['type']), $directory['members'][$code]['tin'] ?? '', $lines['regular'], $lines['premium'], $lines['overtime'], $lines['gross'], $lines['contract_income_tax'], $lines['business_tax'], $lines['deduction'], $lines['retro'], $lines['net']];
+                }
+
+                continue;
+            }
+            if ($included && isset($input['agency'])) {
+                $agency[] = [$code, $record->ends, (string) ($input['grade'] ?? ''), (string) ($input['step'] ?? ''), $input['salary'], (string) $input['agency']['leave_credit_minutes'], $input['agency']['salary_loss'], $lines['midyear'] ?? 0, $lines['year_end'] ?? 0, $lines['cash_gift'] ?? 0, $lines['benefit_exempt'] ?? 0];
+                foreach ($slip['loans'] ?? [] as $loan) {
+                    $loanRows[] = [$code, $record->ends, $directory['members'][$code]['gsis'] ?? '', $loan['reference'], $loan['balance'], $loan['due'], $loan['paid'], $loan['deferred'], $loan['remaining']];
+                }
+            }
             foreach ($lines as $key => $value) {
                 $ytd[$code][$key] = ($ytd[$code][$key] ?? 0) + $value;
                 if (substr($record->ends, 0, 7) === $month) {
@@ -53,9 +69,16 @@ final class FilingWorkbook
                 $current[$code]['bases'] = $slip['input']['monthly_bases'];
             }
         }
-        PayInput::check((bool) $current, 'No posted payroll for that month.');
+        PayInput::check((bool) $current || ! empty($contracts), 'No posted payroll for that month.');
 
-        return $this->build($profile, $month, $employer->name, $current, $ytd, $directory, array_values($runs), $corrections);
+        $book = $this->build($profile, $month, $employer->name, $current, $ytd, $directory, array_values($runs), $corrections);
+        if ($profile === 'ph-government') {
+            $this->sheet($book, 'Agency pay', ['Employee', 'Period end', 'Grade', 'Step', 'Monthly salary', 'Credit minutes', 'Leave loss', 'Midyear', 'Year end', 'Cash gift', 'Exempt benefits'], $agency);
+            $this->sheet($book, 'GSIS loans', ['Employee', 'Period end', 'BP number', 'Reference', 'Opening', 'Billed', 'Collected', 'Deferred', 'Remaining'], $loanRows);
+            $this->sheet($book, 'JO and COS', ['Worker', 'Period end', 'Contract', 'TIN', 'Service pay', 'Premium', 'Overtime', 'Gross', 'Income tax', 'Business tax', 'Other', 'Retro', 'Net'], $contracts);
+        }
+
+        return $book;
     }
 
     public function build(string $profile, string $month, string $name, array $current = [], array $ytd = [], array $directory = [], array $runs = [], array $corrections = []): Spreadsheet
@@ -95,10 +118,10 @@ final class FilingWorkbook
             $gross += $l['gross'];
             $mandatory += self::mandatory($l);
             $withheld += $l['withholding'];
-            $other += $l['exempt'] ?? 0;
-            $benefits += $l['thirteenth'] ?? 0;
+            $other += ($l['exempt'] ?? 0) - ($l['benefit_exempt'] ?? 0);
+            $benefits += ($l['thirteenth'] ?? 0) + ($l['midyear'] ?? 0) + ($l['year_end'] ?? 0) + ($l['cash_gift'] ?? 0);
         }
-        $bir = [['14', 'Total compensation', $current ? $gross : null], ['Review', 'Total 13th-month pay before exemption', $current ? $benefits : null], ['19', 'Employee mandatory contributions', $current ? $mandatory : null], ['20', 'Other approved exemptions • classify before filing', $current ? $other : null], ['25', 'Taxes withheld including refunds', $current ? $withheld : null], ['17', 'Confirm exempt benefits against annual limit', null], ['26', 'Review adjustments from earlier periods', null]];
+        $bir = [['14', 'Total compensation', $current ? $gross : null], ['Review', '13th month and bonuses before exemption', $current ? $benefits : null], ['19', 'Employee mandatory contributions', $current ? $mandatory : null], ['20', 'Other approved exemptions • classify before filing', $current ? $other : null], ['25', 'Taxes withheld including refunds', $current ? $withheld : null], ['17', 'Confirm exempt benefits against annual limit', null], ['26', 'Review adjustments from earlier periods', null]];
         foreach ($ytd as $code => $l) {
             $annual = $l['annual'] ?? null;
             $person = $directory['members'][$code] ?? [];
@@ -172,9 +195,9 @@ final class FilingWorkbook
         }
     }
 
-    public function save(Spreadsheet $book,string $file): void
+    public function save(Spreadsheet $book, string $file): void
     {
-        $stream = fopen($file,'xb');
+        $stream = fopen($file, 'xb');
         try {
             (new Xlsx($book))->setPreCalculateFormulas(false)->save($stream);
         } finally {

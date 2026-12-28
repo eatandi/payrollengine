@@ -11,6 +11,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 Route::prefix('v1')->middleware(EmployerAccess::class)->controller(PayrollController::class)->group(function () {
     Route::post('preview', 'preview');
+    Route::get('salary-schedule', 'schedule');
     Route::post('runs', 'post');
     Route::get('runs', 'index');
     Route::get('runs/{run}', 'show')->whereUuid('run');

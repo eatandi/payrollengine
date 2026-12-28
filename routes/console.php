@@ -5,6 +5,7 @@ use App\Payroll\AttendanceImport;
 use App\Payroll\Bms;
 use App\Payroll\FilingWorkbook;
 use App\Payroll\Formulas;
+use App\Payroll\GovernmentPay;
 use App\Payroll\PayInput;
 use App\Payroll\Reconciliation;
 use Illuminate\Support\Facades\Artisan;
@@ -19,7 +20,7 @@ Artisan::command('payroll:employer {name} {currency}', function () {
     $this->line($token);
 });
 
-Artisan::command('payroll:rule {employer_id} {effective} {overtime_bps} {--profile=manual} {--frequency=period} {--script=}', function () {
+Artisan::command('payroll:rule {employer_id} {effective} {overtime_bps} {--profile=manual} {--frequency=period} {--script=} {--jo-cap-bps= : Approved LGU contract premium ceiling in basis points} {--schedule= : national-2026, lgu, or agency} {--rates= : Approved JSON grade table in centavos} {--authority= : Ordinance or agency approval reference}', function () {
     $data = Validator::make($this->arguments(), ['employer_id' => 'required|integer|exists:employers,id', 'effective' => 'required|date_format:Y-m-d|after_or_equal:1900-01-01', 'overtime_bps' => 'required|integer|min:0|max:100000'])->validate();
 
     $data += Validator::make($this->options(), ['profile' => 'required|in:manual,ph-private,ph-government', 'frequency' => 'required|in:period,monthly,semi-monthly,biweekly'])->validate();
@@ -29,6 +30,25 @@ Artisan::command('payroll:rule {employer_id} {effective} {overtime_bps} {--profi
         return 1;
     }
 
+    $source = $this->option('schedule');
+    $file = $this->option('rates');
+    $authority = trim((string) $this->option('authority'));
+    $cap = $this->option('jo-cap-bps');
+    PayInput::check($cap === null || ($source === 'lgu' && ctype_digit($cap) && (int) $cap <= 10000), 'Only an LGU rule may specify an approved premium cap of 0–10000 bps.');
+    if ($source !== null || $file !== null || $authority !== '') {
+        PayInput::check($data['profile'] === 'ph-government', 'Salary schedules require government payroll.');
+        PayInput::check(in_array($source, ['national-2026', 'lgu', 'agency'], true), 'Choose national-2026, lgu or agency.');
+        if ($source === 'national-2026') {
+            PayInput::check($file === null && $authority === '', 'The national schedule has a fixed source.');
+            PayInput::check(substr($data['effective'], 0, 4) === '2026', 'Use a 2026 effective date for NBC 601.');
+            $file = base_path('examples/national-2026.json');
+            $authority = 'DBM NBC 601, Annex A';
+        } else {
+            PayInput::check(is_string($file) && is_file($file) && $authority !== '' && strlen($authority) <= 250, 'Provide --rates and --authority for the approved local or agency schedule.');
+        }
+        $rates = json_decode(file_get_contents($file), true, 8, JSON_THROW_ON_ERROR);
+        $data['salary_schedule'] = GovernmentPay::schedule($rates, $source, $authority, $source === 'lgu' ? (int) $cap : 2000);
+    }
     if ($file = $this->option('script')) {
         $program = json_decode(file_get_contents($file), true, 32, JSON_THROW_ON_ERROR);
         PayInput::check(is_array($program), 'Expected a JSON formula list.');
@@ -129,6 +149,6 @@ Artisan::command('payroll:filing {employer} {month} {output} {--directory=} {--t
         $map = json_decode(file_get_contents($this->option('map')), true, 32, JSON_THROW_ON_ERROR);
         $book = app(AgencyTemplate::class)->fill($book, $this->option('template'), $map);
     }
-    $service->save($book,$this->argument('output'));
+    $service->save($book, $this->argument('output'));
     $this->info('Saved draft workbook. Check Exceptions before transferring values.');
 });

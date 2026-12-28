@@ -25,18 +25,34 @@ Use the [attendance contract](PH-PAYROLL.md) and an authorized compensation rost
 
 ## Government profile
 
-Choose a separate PHP employer for the agency. The example uses employer 1 and a January 2026 start. The rule's zero overtime multiplier is intentional because this profile accepts agency-approved overtime amounts directly.
+Choose a separate PHP employer for each office. Run the migrations and create the employer once. Substitute its ID below. Select one rule per effective date before posting a period. Dates shown are examples.
 
 ```powershell
+php artisan migrate --no-interaction
 php artisan payroll:employer "Demo Agency" PHP
-php artisan payroll:rule 1 2026-01-01 0 --profile=ph-government --frequency=monthly
+php artisan payroll:rule 1 2026-01-01 0 --profile=ph-government --frequency=monthly --schedule=national-2026
+php artisan payroll:rule 2 2026-01-01 0 --profile=ph-government --frequency=monthly --schedule=lgu --rates=C:\HR\local.json --authority="Approved ordinance reference" --jo-cap-bps=0
+php artisan payroll:rule 3 2026-01-01 0 --profile=ph-government --frequency=monthly --schedule=agency --rates=C:\HR\agency.json --authority="Approved agency reference"
 ```
 
-[Government example](public/ph-government.json) uses centavos. The profile covers salaried regular GSIS members only. The importer excludes JO and COS from that path. HR must confirm actual coverage and special membership separately. The profile uses [GSIS contribution guidance](https://www.gsis.gov.ph/active-members/contributions/) for 9% employee and 12% agency shares on the supplied actual monthly salary, plus [ECC public-sector guidance](https://ecc.gov.ph/wp-content/uploads/2023/12/Employers_-Guide-on-the-ECP.pdf) for the ₱100 agency EC. Shared PhilHealth, Pag-IBIG and withholding logic is documented in [Philippine payroll](PH-PAYROLL.md).
+1. National government uses [DBM NBC 601 Annex A](https://www.dbm.gov.ph/wp-content/uploads/Issuances/2026/National-Budget-Circular/NATIONAL-BUDGET-CIRCULAR-NO.-601_NEW.pdf) for 2026. Check the [transcribed table](examples/national-2026.json) against the applicable authority before release. Replace it with a new effective rule when rates change.
+2. LGUs provide their adopted monthly rates and ordinance reference. Missing rows and steps fail validation. No national percentage is assumed.
+3. Agency-only rules require an approved agency table and authority. Both custom formats use a JSON object such as `{"11":[2700000,2750000]}` for grade 11, steps 1 and 2, in centavos. Never use these illustrative figures as pay authority.
 
-- agency.coverage must be gsis-regular. Set monthly_bases.gsis instead of sss in collection runs.
-- leave_credit_minutes covers approved lost time. Provide salary_loss in centavos for the remaining uncovered time. Supply overtime_pay in centavos for approved overtime and exempt_allowance for the authorized exempt part of allowance. The engine checks consistency. It does not infer agency-specific divisors, leave conversions, exemptions, grade or step.
-- Private holiday multipliers and 13th-month awards are disabled. Government midyear and year-end bonuses, cash gifts, special GSIS rates, loans and JO/COS vendor taxation need separate authorization and treatment. At December close use annual opening balances with thirteenth_paid zero. Confirm external tax and benefit amounts with payroll staff.
+Use the dashboard salary table or GET /api/v1/salary-schedule?date=2026-11-01 with an employer token. The applicable schedule is retained in each posted snapshot. HR supplies the approved grade and step per period. The engine does not infer service-based promotions. Previous rules without schedules still accept [explicit salary](public/ph-government.json). Use [mixed payroll](public/agency-sample.json) to preview a November national example. It uses synthetic coverage bases, approvals and rates.
+
+### Regular GSIS members
+
+- Supply monthly_bases.gsis, philhealth and pagibig on the collection cutoff, as in the example. Verify coverage with [GSIS](https://www.gsis.gov.ph/active-members/contributions/) and [ECC](https://ecc.gov.ph/wp-content/uploads/2023/12/Employers_-Guide-on-the-ECP.pdf). Special membership and nonstandard insurance require independent treatment.
+- Enter approved leave_credit_minutes against the difference between scheduled and paid minutes. Supply workday_minutes instead of salary_loss to calculate monthly salary times uncovered minutes divided by 22 workdays of that duration. See [CSC MC 8](https://www.csc.gov.ph/phocadownload/userupload/irmo/mc/2014/mc08%20s.%202014.pdf). Supply an approved salary_loss when the agency has determined the exact deduction. Leave credits are inputs, not a leave accrual ledger. Overtime pay and exempt allowances require agency approval.
+- In agency.bonus provide kind, active at cutoff, completed aggregate service_months, and cutoff_salary in centavos. For midyear also provide satisfactory. Use the [May 15 rules](https://www.dbm.gov.ph/wp-content/uploads/Issuances/2017/Budget%20Circular/BUDGET%20CIRCULAR%20NO.%202017-2.pdf) for service since July 1 of the prior year. For year_end use October 31 pay and January–October service, or immediately preceding pay for authorized separation. The [bonus and cash gift rules](https://www.dbm.gov.ph/wp-content/uploads/Issuances/2016/Budget%20Circular/BUDGET%20CIRCULAR%20NO.%202016%20-%204.pdf) include prorated gifts and separation awards. Use the [first November payroll](https://www.dbm.gov.ph/images/Budget%20Circular%20No.%202024-3.pdf) for active recipients. Confirm eligibility, funding and local authorization before including a bonus. No award is inferred when the object is omitted. Engine-paid awards share the annual benefit exclusion. Do not repeat them in annual opening balances.
+- Supply agency.loans only at month close in authorized priority order, with reference, billed due and outstanding balance. Collections respect the supplied balance and a ₱5,000 monthly net floor for loan collections, using prior cutoffs and current pay. See [2026 GAA section 62](https://www.dbm.gov.ph/wp-content/uploads/GAA/GAA2026/VolumeIB/GENPRO.pdf). Review the GSIS loans sheet for deferred amounts. Import the current billing each month. No automatic interest, carry-forward or transmission occurs. Reconcile changes to posted loan collections and award instructions separately.
+
+### Individual JO and COS payments
+
+Use contract.type jo or cos. Choose daily with day_minutes, hourly using approved minutes, or output with accepted units. Rates and overtime_pay are centavos. Supply premium_bps, income_tax_bps and business_tax_bps explicitly. Deductions are based on gross contract fees including the premium and approved overtime. Confirm the actual tax base, declarations and applicable rates separately. No GSIS employee deductions, regular employee bonuses or compensation annualization are applied. The filing workbook separates contractor amounts from employee compensation. It does not generate contractor tax certificates.
+
+[CSC–COA–DBM Joint Circular 1 of 2025](https://www.dbm.gov.ph/wp-content/uploads/Issuances/2025/Joint-Circular/CSC-COA-DBM-JOINT-CIRCULAR-NO.-1%2C-s.-2025.pdf) excludes LGU engagements. For LGU rules, --jo-cap-bps defaults to zero. Set it only under the applicable approved local authority. Other government rules cap the input at 2,000 basis points. Verify contract funding and worker classification before posting.
 
 ## Filing templates
 

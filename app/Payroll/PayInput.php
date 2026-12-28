@@ -51,7 +51,17 @@ final class PayInput
         self::check(is_string($id) && preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/D', $id), 'Invalid employee code.');
         $days = (new \DateTimeImmutable($start))->diff(new \DateTimeImmutable($end))->days + 1;
         $out = ['employee' => $id];
-        if (array_key_exists('salary', $row)) {
+        $contract = $rule->profile === 'ph-government' && array_key_exists('contract', $row);
+        if ($rule->profile === 'ph-government' && ! $contract) {
+            $row = GovernmentPay::salary($row, $rule);
+            if (isset($rule->salary_schedule)) {
+                $out['grade'] = $row['grade'];
+                $out['step'] = $row['step'];
+            }
+        }
+        if ($contract) {
+            $out['contract'] = ContractPay::normalize($row['contract'], json_decode($rule->salary_schedule ?? '{}', true, 8, JSON_THROW_ON_ERROR)['premiumCap'] ?? 2000);
+        } elseif (array_key_exists('salary', $row)) {
             self::check($rule->frequency !== 'period', 'Choose a payroll calendar for monthly salaries.');
             $out['salary'] = self::amount($row, 'salary');
             self::check($out['salary'] > 0, 'Salary must be positive.');
@@ -98,15 +108,13 @@ final class PayInput
             $expected[] = $key;
         }
         $public = $rule->profile === 'ph-government';
+        if ($contract) {
+            self::check(! $out['allowance'] && ! array_diff(array_keys($row), $expected) && (($out['overtime_minutes'] === 0) === ($out['contract']['overtime_pay'] === 0)), 'Check contract fields, overtime, and zero allowance.');
+
+            return $out;
+        }
         if ($public) {
-            $agency = $row['agency'] ?? null;
-            self::check(isset($out['salary']) && is_array($agency) && count($agency) === 5 && ($agency['coverage'] ?? null) === 'gsis-regular', 'Expected a salaried regular GSIS member and approved agency amounts.');
-            $out['agency'] = ['coverage' => 'gsis-regular'];
-            foreach (['leave_credit_minutes', 'salary_loss', 'overtime_pay', 'exempt_allowance'] as $field) {
-                $out['agency'][$field] = self::amount($agency, $field);
-            }
-            $missed = $out['scheduled_minutes'] - $out['minutes'];
-            self::check($agency['leave_credit_minutes'] <= $missed && (($missed === $agency['leave_credit_minutes']) === ($agency['salary_loss'] === 0)) && (($out['overtime_minutes'] === 0) === ($agency['overtime_pay'] === 0)) && $agency['exempt_allowance'] <= $out['allowance'], 'Reconcile leave credits, unpaid time, overtime and approved exemptions.');
+            $out['agency'] = GovernmentPay::agency($row, $out, $start, $end, self::half($start, $end, $rule));
             $expected[] = 'agency';
         }
         if (($public || $rule->profile === 'ph-private') && ! in_array(self::half($start, $end, $rule), ['first', 'bi'], true)) {

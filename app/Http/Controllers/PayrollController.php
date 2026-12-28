@@ -70,12 +70,12 @@ final class PayrollController extends Controller
         if ($rule->profile !== 'manual') {
             $yearEnd = substr($end, 0, 4).'-12-31';
             abort_if($this->runs($request)->whereRaw("snapshot->>'kind' IS DISTINCT FROM 'thirteenth'")->whereBetween('ends', [$end, $yearEnd])->where('ends', '>', $end)->exists(), 409, 'Post Philippine payroll in chronological order.');
-            if (array_column($rows, 'annual') || array_column($rows, 'thirteenth_advance')) {
+            if ($rule->profile === 'ph-government' || array_column($rows, 'annual') || array_column($rows, 'thirteenth_advance')) {
                 $history = Annual::history($employer->id, $end);
             }
         }
         $result = $this->calculator->calculate($rows, $rule, $half, $pending, $history);
-        $summary = ['starts' => $start, 'ends' => $end, 'currency' => $employer->currency, 'rule' => $rule, 'version' => 3, 'count' => count($rows), 'totals' => $result['totals']];
+        $summary = ['starts' => $start, 'ends' => $end, 'currency' => $employer->currency, 'rule' => $rule, 'version' => 4, 'count' => count($rows), 'totals' => $result['totals']];
         $summary['digest'] = hash('sha256', json_encode([$summary, $result['slips']], JSON_THROW_ON_ERROR));
 
         return [$summary, $result['slips']];
@@ -86,6 +86,17 @@ final class PayrollController extends Controller
         [$summary,$slips] = $this->calculate($request);
 
         return $summary + ['slips' => $slips];
+    }
+
+    public function schedule(Request $request)
+    {
+        $date = $request->validate(['date' => 'required|date_format:Y-m-d'])['date'];
+        $rule = DB::table('regulations')->where('employer_id', $request->attributes->get('employer')->id)
+            ->where('effective', '<=', $date)->orderByDesc('effective')->first();
+        abort_unless($rule?->salary_schedule, 404, 'No grade schedule is configured for that date.');
+
+        return response()->json(['effective' => $rule->effective] + json_decode($rule->salary_schedule, true, 8, JSON_THROW_ON_ERROR))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function post(Request $request)
@@ -158,13 +169,16 @@ final class PayrollController extends Controller
 
         return response()->streamDownload(function () use ($row, $currency) {
             $out = fopen('php://output', 'wb');
-            $fields = ['regular', 'overtime', 'allowance', 'gross', 'sss', 'philhealth', 'pagibig', 'withholding', 'deduction', 'retro', 'net', 'premium', 'night', 'supplement', 'thirteenth', 'employer_sss', 'employer_ec', 'employer_philhealth', 'employer_pagibig', 'employer_total', 'gsis', 'employer_gsis', 'exempt'];
+            $fields = ['regular', 'overtime', 'allowance', 'gross', 'sss', 'philhealth', 'pagibig', 'withholding', 'deduction', 'retro', 'net', 'premium', 'night', 'supplement', 'thirteenth', 'employer_sss', 'employer_ec', 'employer_philhealth', 'employer_pagibig', 'employer_total', 'gsis', 'employer_gsis', 'exempt', 'salary_loss', 'gsis_loan', 'midyear', 'year_end', 'cash_gift', 'contract_income_tax', 'business_tax'];
             $annualFields = ['earned', 'entitlement', 'paid', 'taxableBenefit', 'income', 'tax', 'withheld', 'withholding'];
-            fputcsv($out, ['employee', 'starts', 'ends', 'currency', ...$fields, ...array_map(fn ($field) => 'annual_'.$field, $annualFields)], ',', '"', '');
+            fputcsv($out, ['employee', 'starts', 'ends', 'currency', ...$fields, 'grade', 'step', 'contract_type', ...array_map(fn ($field) => 'annual_'.$field, $annualFields)], ',', '"', '');
             foreach (DB::table('payslips')->where('run_id', $row->id)->orderBy('employee')->cursor() as $slip) {
                 $detail = json_decode($slip->detail, true);
                 $lines = $detail['lines'];
                 $values = array_map(fn ($field) => bcdiv((string) ($lines[$field] ?? 0), '100', 2), $fields);
+                $values[] = $detail['input']['grade'] ?? '';
+                $values[] = $detail['input']['step'] ?? '';
+                $values[] = $detail['input']['contract']['type'] ?? '';
                 foreach ($annualFields as $field) {
                     $values[] = isset($detail['annual'][$field]) ? bcdiv((string) $detail['annual'][$field], '100', 2) : '';
                 }

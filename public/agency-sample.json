@@ -1,0 +1,75 @@
+{
+  "starts": "2026-11-01",
+  "ends": "2026-11-30",
+  "employees": [
+    {
+      "employee": "G001",
+      "grade": 11,
+      "step": 1,
+      "scheduled_minutes": 9600,
+      "minutes": 9060,
+      "overtime_minutes": 0,
+      "allowance": 0,
+      "deduction": 0,
+      "agency": {
+        "coverage": "gsis-regular",
+        "leave_credit_minutes": 60,
+        "workday_minutes": 480,
+        "overtime_pay": 0,
+        "exempt_allowance": 0,
+        "bonus": {
+          "kind": "year_end",
+          "active": true,
+          "service_months": 10,
+          "cutoff_salary": 3170500
+        },
+        "loans": [
+          {
+            "reference": "MPL-001",
+            "balance": 1000000,
+            "due": 150000
+          }
+        ]
+      },
+      "monthly_bases": {
+        "gsis": 3170500,
+        "philhealth": 3170500,
+        "pagibig": 3170500
+      }
+    },
+    {
+      "employee": "J001",
+      "contract": {
+        "type": "jo",
+        "basis": "daily",
+        "rate": 100000,
+        "day_minutes": 480,
+        "premium_bps": 2000,
+        "income_tax_bps": 500,
+        "business_tax_bps": 0,
+        "overtime_pay": 0
+      },
+      "minutes": 4800,
+      "overtime_minutes": 0,
+      "allowance": 0,
+      "deduction": 0
+    },
+    {
+      "employee": "C001",
+      "contract": {
+        "type": "cos",
+        "basis": "output",
+        "rate": 500000,
+        "premium_bps": 0,
+        "income_tax_bps": 500,
+        "business_tax_bps": 0,
+        "overtime_pay": 0,
+        "units": 2
+      },
+      "minutes": 0,
+      "overtime_minutes": 0,
+      "allowance": 0,
+      "deduction": 0
+    }
+  ]
+}

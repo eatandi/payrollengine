@@ -64,12 +64,20 @@ final class AdjustmentController extends Controller
                     ->where('r.ends', '>', $run->ends)->where('r.ends', '<=', substr($run->ends, 0, 4).'-12-31')
                     ->whereRaw("s.detail->>'annual' IS NOT NULL")->exists();
                 abort_if($closed, 409, 'This employee has a later annual reconciliation. An amended year is required.');
-                if (isset($row['annual']) || isset($row['thirteenth_advance'])) {
+                if ($rule->profile === 'ph-government' || isset($row['annual']) || isset($row['thirteenth_advance'])) {
                     $history = Annual::history($employer, $run->ends);
                 }
             }
+            $original = json_decode($detail, true);
+            PayInput::check(($original['input']['contract']['type'] ?? null) === ($row['contract']['type'] ?? null), 'Corrections cannot switch employment type.');
+            if ($rule->profile === 'ph-government') {
+                $old = $original['input']['agency'] ?? [];
+                $new = $row['agency'] ?? [];
+                PayInput::check(($old['bonus'] ?? null) == ($new['bonus'] ?? null) && ($old['loans'] ?? []) == ($new['loans'] ?? []), 'Posted benefit and loan instructions require a separate authorized amendment.');
+            }
             $before['basic_earned'] ??= $before['regular'];
             $corrected = $calculator->calculate([$row], $rule, PayInput::half($run->starts, $run->ends, $rule), [], $history)['slips'][0];
+            PayInput::check(($before['gsis_loan'] ?? 0) === ($corrected['lines']['gsis_loan'] ?? 0), 'The correction changes collected GSIS payments. Reconcile the remittance first.');
             $delta = [];
             foreach ($corrected['lines'] as $key => $amount) {
                 $delta[$key] = $amount - ($before[$key] ?? 0);

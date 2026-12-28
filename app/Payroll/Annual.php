@@ -26,7 +26,7 @@ final class Annual
         $from = substr($end, 0, 4).'-01-01';
         $rows = DB::select(<<<'SQL'
 WITH records AS (
- SELECT s.employee,COALESCE(
+ SELECT s.employee,r.ends,COALESCE(
  (SELECT a.corrected FROM payroll_adjustments a WHERE a.run_id=s.run_id AND a.employee=s.employee ORDER BY a.id DESC LIMIT 1),
  s.detail)->'lines' AS l
  FROM payslips s JOIN payruns r ON r.id=s.run_id
@@ -34,16 +34,20 @@ WITH records AS (
    (r.snapshot->>'kind'='thirteenth' AND r.ends<=?))
 )
 SELECT employee,
+ sum(COALESCE((l->>'midyear')::bigint,0)) AS midyear,
+ sum(COALESCE((l->>'cash_gift')::bigint,0)) AS gift,
+ sum(COALESCE((l->>'benefit_exempt')::bigint,0)) AS benefits,
+ sum(CASE WHEN ends>=? THEN (l->>'net')::bigint ELSE 0 END) AS month_net,
  sum(COALESCE((l->>'basic_earned')::bigint,(l->>'regular')::bigint)) AS basic,
  sum((l->>'gross')::bigint-COALESCE((l->>'thirteenth')::bigint,0)-COALESCE((l->>'gsis')::bigint,0)-COALESCE((l->>'exempt')::bigint,0)
  -COALESCE((l->>'sss')::bigint,0)-COALESCE((l->>'philhealth')::bigint,0)-COALESCE((l->>'pagibig')::bigint,0)) AS taxable,
  sum(COALESCE((l->>'withholding')::bigint,0)) AS withheld,
  sum(COALESCE((l->>'thirteenth')::bigint,0)) AS paid
-FROM records GROUP BY employee
-SQL, [$employer, $from, $end, substr($end, 0, 4).'-12-31']);
+FROM records WHERE NOT jsonb_exists(l,'contract_income_tax') GROUP BY employee
+SQL, [$employer, $from, $end, substr($end, 0, 4).'-12-31', substr($end, 0, 7).'-01']);
         $history = [];
         foreach ($rows as $r) {
-            $history[$r->employee] = ['basic' => (int) $r->basic, 'taxable' => (int) $r->taxable, 'withheld' => (int) $r->withheld, 'paid' => (int) $r->paid];
+            $history[$r->employee] = ['midyear' => (int) $r->midyear, 'gift' => (int) $r->gift, 'benefits' => (int) $r->benefits, 'month_net' => (int) $r->month_net, 'basic' => (int) $r->basic, 'taxable' => (int) $r->taxable, 'withheld' => (int) $r->withheld, 'paid' => (int) $r->paid];
         }
 
         return $history;
@@ -58,6 +62,9 @@ SQL, [$employer, $from, $end, substr($end, 0, 4).'-12-31']);
         $thirteenth = $entitlement - $paid;
         $external = $opening['benefits'] + $opening['thirteenth_paid'];
         $taxableBenefit = max(0, $external + ($history['paid'] ?? 0) + $thirteenth - self::LIMIT) - max(0, $external - self::LIMIT);
+        if ($government) {
+            $taxableBenefit = max(0, ($history['benefits'] ?? 0) + min($external, self::LIMIT) - self::LIMIT);
+        }
         $income = max(0, $opening['taxable'] + ($history['taxable'] ?? 0) + $taxable + $taxableBenefit);
         $tax = self::tax($income);
         $withheld = $opening['withheld'] + ($history['withheld'] ?? 0);

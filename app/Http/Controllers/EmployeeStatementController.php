@@ -21,7 +21,7 @@ final class EmployeeStatementController extends Controller
             ->through(function ($row) {
                 $slip = json_decode($row->detail, true);
 
-                return ['starts' => $row->starts, 'ends' => $row->ends, 'lines' => $slip['lines'], 'annual' => $slip['annual'] ?? null, 'awards' => $slip['awards'] ?? [], 'minutes' => $slip['input']['minutes'], 'overtime_minutes' => $slip['input']['overtime_minutes']];
+                return ['starts' => $row->starts, 'ends' => $row->ends, 'grade' => $slip['input']['grade'] ?? null, 'step' => $slip['input']['step'] ?? null, 'classification' => $slip['input']['contract']['type'] ?? null, 'loans' => $slip['loans'] ?? [], 'lines' => $slip['lines'], 'annual' => $slip['annual'] ?? null, 'awards' => $slip['awards'] ?? [], 'minutes' => $slip['input']['minutes'], 'overtime_minutes' => $slip['input']['overtime_minutes']];
             });
 
         return response()->json(['employer' => $access->name, 'employee' => $access->employee, 'currency' => $access->currency, 'slips' => $slips->items(), 'more' => $slips->hasMorePages()])->header('Cache-Control', 'private, no-store');

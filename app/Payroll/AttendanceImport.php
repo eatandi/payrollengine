@@ -26,6 +26,13 @@ final class AttendanceImport
         }
         foreach (array_chunk(array_keys($employees), 250) as $codes) {
             $ids = $db->table('employees')->where('tenant_id', $tenant)->whereIn('employee_no', array_map('strval', $codes))->pluck('id', 'employee_no');
+            $contractCodes = array_filter($codes, fn ($code) => isset($employees[$code]['contract']));
+            if ($contractCodes) {
+                $types = $db->table('employees')->where('tenant_id', $tenant)->whereIn('employee_no', array_map('strval', array_values($contractCodes)))->pluck('employment_type', 'employee_no');
+                foreach ($contractCodes as $code) {
+                    PayInput::check(in_array($types->get($code), ['jo', 'cos'], true) && $types->get($code) === ($employees[$code]['contract']['type'] ?? null), 'Contract type does not match BMS.');
+                }
+            }
             $agencyCodes = array_filter($codes, fn ($code) => isset($employees[$code]['agency']));
             if ($agencyCodes) {
                 $ineligible = $db->table('employees')->where('tenant_id', $tenant)

@@ -44,10 +44,14 @@ function render(){
  add('h3',title);const list=add('dl','');
  for(const key of keys){const line=add('div','',list);add('dt',labels[key],line);add('dd',money(values[key]),line)}
  }
- group('Earnings',slip.lines,{regular:'Regular pay',overtime:'Overtime',premium:'Holiday and rest day premium',night:'Night differential',allowance:'Allowance',supplement:'Additional earnings',thirteenth:'13th-month pay',gross:'Gross pay'});
+ if(slip.grade)add('p','Salary grade '+slip.grade+' · Step '+slip.step);
+ if(slip.classification)add('p',slip.classification.toUpperCase()+' service payment');
+ group('Earnings',slip.lines,{regular:slip.classification?'Service pay':'Regular pay after leave deductions',midyear:'Midyear bonus',year_end:'Year-end bonus',cash_gift:'Cash gift',overtime:'Overtime',premium:slip.classification?'Contract premium':'Holiday and rest day premium',night:'Night differential',allowance:'Allowance',supplement:'Additional earnings',thirteenth:'13th-month pay',gross:'Gross pay'});
  group('Included in additional earnings',slip.awards,Object.fromEntries(Object.keys(slip.awards).map(k=>[k,k.replaceAll('_',' ')])));
- group('Deductions and adjustments',slip.lines,{gsis:'GSIS',sss:'SSS',philhealth:'PhilHealth',pagibig:'Pag-IBIG',withholding:'Tax withheld (negative is a refund)',deduction:'Other deductions',retro:'Prior-period adjustment added to net'});
+ group('Deductions and adjustments',slip.lines,{gsis:'GSIS',gsis_loan:'GSIS loans',business_tax:'Business tax',contract_income_tax:'Contract income tax',sss:'SSS',philhealth:'PhilHealth',pagibig:'Pag-IBIG',withholding:'Tax withheld (negative is a refund)',deduction:'Other deductions',retro:'Prior-period adjustment added to net'});
  group('Employer contributions',slip.lines,{employer_gsis:'GSIS',employer_sss:'SSS',employer_ec:'Employees’ compensation',employer_philhealth:'PhilHealth',employer_pagibig:'Pag-IBIG',employer_total:'Total paid by employer'});
+ if(slip.lines.salary_loss)add('p','Leave deduction already included in regular pay · '+money(slip.lines.salary_loss));
+ for(const loan of slip.loans||[])group('Loan '+loan.reference,loan,{balance:'Opening balance',paid:'Collected',deferred:'Deferred',remaining:'Remaining'});
  if(slip.annual)group('Annual reconciliation',slip.annual,{earned:'Basic pay earned',entitlement:'13th-month entitlement',paid:'Already paid',income:'Annual taxable income',tax:'Annual tax',withheld:'Earlier withholding',withholding:'Final withholding or refund'});
 }
 async function loadPage(n){
@@ -71,4 +75,3 @@ el('older').onclick=()=>loadPage(page+1);
 window.addEventListener('pagehide',clearAccount);
 </script>
 </html>
-
